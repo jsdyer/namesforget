@@ -1,3 +1,4 @@
+import {distanceKm,pointOK} from './near.mjs';
 const cache = new Map();
 let request = 0;
 const size = 18;
@@ -49,7 +50,7 @@ function project(rows, total, data, page) {
 let previous;
 async function run(data) {
   const id = ++request;
-  const key = JSON.stringify([data.shards, data.query, data.type, data.sort]);
+  const key = JSON.stringify([data.shards, data.query, data.type, data.sort, data.near]);
   if (previous?.key === key) {
     project(previous.rows, previous.total, data, data.page);
     return;
@@ -58,6 +59,7 @@ async function run(data) {
   const phrase = normalize(data.query.replaceAll('"', ""));
   const relevance = row => !phrase ? 0 : row[7].startsWith(phrase) || row[2].toLowerCase() === phrase ? 1 : 0;
   const compare = (a, b) =>
+    (data.near ? a[9]-b[9] : 0) ||
     (data.sort === "oldest" ? (a[4] || "9999").localeCompare(b[4] || "9999") : 0) ||
     (data.sort === "newest" ? (b[4] || "").localeCompare(a[4] || "") : 0) ||
     (data.sort === "best" ? relevance(b) - relevance(a) : 0) ||
@@ -76,7 +78,15 @@ async function run(data) {
         if (data.type && data.type !== row[3]) continue;
         const haystack = row[7];
         if (!words.every(word => haystack.includes(word))) continue;
-        groupResults.push(row);
+        let km=null;
+        if (data.near) {
+          if (!pointOK(row[6])) continue;
+          km=distanceKm(data.near.point,row[6]);
+          if (km>data.near.km) continue;
+        }
+        // Never annotate a cached row. Derive its region from the manifest,
+        // even when the user searched all of Canada.
+        groupResults.push([...row, data.regions[file], km]);
       }
       total += groupResults.length;
       const bestInGroup = groupResults.sort(compare).slice(0, maximumRows);

@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#17201c">
   <meta name="description" content="Find the names of obscure islands, isolated landings, old localities and other features on the official Canadian map.">
   <title>Canadian Geographic Names Lookup · CoolCode</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=near1">
+  <script type="module" src="./app.js?v=near1"></script>
 <script defer src="/assets/tool-metrics.js" referrerpolicy="no-referrer"></script>
 <link rel="canonical" href="https://coolcode.ca/namesforget/">
 </head>
@@ -28,6 +28,11 @@
       </form>
       <p class="hint">Matching is case and accent insensitive. Put words in quotes to keep them together.</p>
       <div class="chips" id="choices" aria-label="Suggested searches"></div>
+      <section id="near" aria-label="Nearby names" hidden>
+        <div><strong id="near-label"></strong><p class="hint" id="near-point"></p></div>
+        <label>Radius<select id="km"><option value="1">1 km</option><option value="5">5 km</option><option value="10">10 km</option><option value="25">25 km</option></select></label>
+        <button id="remove-near" type="button">Remove radius</button>
+      </section>
       <div class="controls">
         <label>Province, territory, or area<select id="group" disabled><option value="">All areas</option></select></label>
         <label>Feature type<select id="type" disabled><option value="">All feature types</option></select></label>
@@ -58,6 +63,7 @@
     <div class="detail-head"><div><h2 id="detail-title"></h2><p id="detail-meta" class="record-meta"></p></div><form method="dialog"><button aria-label="Close record">Close ×</button></form></div>
     <dl class="fields" id="detail-fields"></dl>
     <div class="actions" id="detail-actions"></div>
+    <section id="continue" hidden aria-label="Explore this point"></section>
     <p id="detail-status" class="hint" role="status"></p>
   </dialog>
 </body>

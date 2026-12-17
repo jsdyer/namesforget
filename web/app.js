@@ -1,3 +1,4 @@
+import { parseRadius, pointOK, onward, distanceLabel } from "./near.mjs";
 import { config } from "./config.js";
 
 const $ = id => document.getElementById(id);
@@ -8,6 +9,19 @@ const group = $("group");
 const type = $("type");
 const sort = $("sort");
 
+let near=null;
+let regions={};
+function setRadius(value) {
+  near=value;
+  $("near").hidden=!near;
+  sort.disabled=!!near;
+  sort.querySelector('[value="best"]').textContent=near?"Nearest first":"Best match";
+  if (!near) return;
+  sort.value="best";
+  $("km").value=String(near.km);
+  $("near-label").textContent="Nearest names in "+manifest.groups.find(g=>g.id===near.group).label;
+  $("near-point").textContent="Straight-line distances from "+near.point.join(", ")+". Only mapped names in this area are included. Changing areas removes the radius.";
+}
 let manifest;
 let worker;
 let latest = 0;
@@ -50,6 +64,10 @@ function saveLocation() {
   for (const [key, value] of [["q",query.value.trim()],["group", group.value],["type",type.value],["sort",sort.value !== "best" ? sort.value : ""],["browse",browse ? "1" : ""]]) {
     if (value) state.set(key, value);
   }
+  if (near) {
+    state.set("near",near.point.join(","));
+    state.set("km",near.km);
+  }
   const hash = state.toString();
   history.replaceState(null, "", hash ? "#" + hash : location.pathname);
 }
@@ -86,15 +104,18 @@ function search(keepPage = false) {
   saveLocation();
   if (!allowed) return renderIntro();
   const selected = manifest.groups.filter(item => !group.value || group.value === item.id);
+  $("records").replaceChildren();
+  $("pages").hidden=true;
+  renderMap([]);
   $("status").textContent = "Searching the compiled index…";
   worker.postMessage({
     id: latest, query: q.length >= 2 ? q : "", type: type.value, sort: sort.value, page: currentPage,
-    shards: selected.flatMap(item => item.shards),
+    near, regions, shards: selected.flatMap(item => item.shards),
   });
 }
 
 function describe(row) {
-  return [row[1], row[3], row[4] ? `${config.dateLabel} ${dateText(row[4])}` : ""].filter(Boolean).join(" · ");
+  return [Number.isFinite(row[9])?distanceLabel(row[9]):"", row[1], row[3], row[4] ? `${config.dateLabel} ${dateText(row[4])}` : ""].filter(Boolean).join(" · ");
 }
 
 function openRecord(row) {
@@ -119,6 +140,25 @@ function openRecord(row) {
     try { await navigator.clipboard.writeText(url.href); status.textContent = "Link copied."; }
     catch { status.textContent = url.href; }
   }));
+  const section=$("continue");
+  section.replaceChildren();
+  section.hidden=!pointOK(row[6]);
+  if (!section.hidden) {
+    const next=create("div",null,"actions");
+    if (row[8]) next.append(button("Find names within 10 km",()=>{
+      $("detail").close();
+      group.value=row[8];type.value="";query.value="";browse=false;
+      setRadius({group:row[8],point:row[6],km:10});
+      search();
+      $("near").scrollIntoView({block:"center"});
+    }));
+    for (const [label,url] of onward(row)) {
+      const a=create("a",label+" →","button");
+      a.href=url;a.rel="noreferrer";next.append(a);
+    }
+    section.append(create("strong","Around this point"),next,
+      create("p","These searches use the published reference point. Nearby records can describe different features.","hint"));
+  }
   const detail = $("detail");
   if (!detail.open) detail.showModal();
 }
@@ -148,6 +188,7 @@ function render(data) {
 }
 
 function reset() {
+  setRadius(null);
   group.value = "";
   type.value = "";
   sort.value = "best";
@@ -161,18 +202,45 @@ query.addEventListener("input", () => {
   clearTimeout(timer);
   timer = setTimeout(search, 130);
 });
+$("km").addEventListener("change",()=>{if (near) {near.km=Number($("km").value);search();}});
+$("remove-near").addEventListener("click",()=>{setRadius(null);search();query.focus();});
+group.addEventListener("change",()=>setRadius(null));
 for (const control of [group,type,sort]) control.addEventListener("change", () => search());
 $("search-form").addEventListener("submit", event => { event.preventDefault(); search(); });
 $("clear").addEventListener("click", reset);
 $("prev").addEventListener("click", () => { currentPage--; search(true); });
 $("next").addEventListener("click", () => { currentPage++; search(true); });
 $("choices").append(...config.examples.map(item => button(item[0], () => {
+  setRadius(null);
   group.value = item[2] || "";
   type.value = "";
   query.value = item[1];
   search();
   query.focus();
 })));
+
+function readSearch() {
+  if ($("detail").open) $("detail").close();
+  const params = new URLSearchParams(location.hash.slice(1));
+  query.value = (params.get("q") || "").slice(0, 180);
+  group.value = params.get("group") || "";
+  type.value = params.get("type") || "";
+  sort.value = params.get("sort") || "best";
+  if (sort.selectedIndex === -1) sort.value = "best";
+  browse = params.get("browse") === "1";
+  let invalid;
+  if (group.selectedIndex === -1 || type.selectedIndex === -1)
+    invalid="This area or feature type is unavailable. Choose another filter.";
+  try {setRadius(parseRadius(params,manifest.groups.map(g=>g.id)));}
+  catch(error){invalid=error.message;}
+  if (invalid) {
+    reset();
+    $("status").textContent=invalid;
+  } else {
+    search();
+    if (near) $("near").scrollIntoView({block:"center"});
+  }
+}
 
 async function init() {
   const response = await fetch("./data/manifest.json");
@@ -190,14 +258,8 @@ async function init() {
   for (const item of manifest.types) type.add(new Option(item, item));
   type.disabled = false;
   group.disabled = false;
-  const params = new URLSearchParams(location.hash.slice(1));
-  query.value = (params.get("q") || "").slice(0, 180);
-  group.value = params.get("group") || "";
-  type.value = params.get("type") || "";
-  sort.value = params.get("sort") || "best";
-  if (sort.selectedIndex === -1) sort.value = "best";
-  browse = params.get("browse") === "1";
-  worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  regions=Object.fromEntries(manifest.groups.flatMap(g=>g.shards.map(file=>[file,g.id])));
+  worker = new Worker(new URL("./worker.js?v=near1", import.meta.url), { type: "module" });
   worker.addEventListener("message", ({ data }) => {
     if (data.id !== latest) return;
     if (data.error) return showError(data.error);
@@ -208,7 +270,10 @@ async function init() {
     render(data);
   });
   worker.addEventListener("error", () => showError("Your browser could not start the search worker."));
-  search();
+  readSearch();
+  window.addEventListener("hashchange", () => {
+    if (!location.hash || /[&#](q|group|type|browse|sort|near|km)=/.test(location.hash)) readSearch();
+  });
   if (config.map) import("./map.js").then(module => {
     mapModule = module;
     renderMap(currentRows);

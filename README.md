@@ -1,10 +1,18 @@
 # Names That Time Forgot
 
 <!-- coolcode:guide -->
-Choose a province, territory or undersea area and search a name, feature type or reference locality. Map points are published reference coordinates rather than boundaries or entrances; use the official lookup to investigate historical name status.
+Choose a province, territory or undersea area and search a name, feature type or reference locality. Open a mapped name to find nearby names, explore mapped historic places or look up provincial naming decisions in BC. Distances use published reference points. Use the official lookup for historical status.
 <!-- /coolcode:guide -->
 
 A browser-only atlas of the current official geographical names maintained by Natural Resources Canada. Search by name, feature type, reference locality, government-assigned key, or language label. Filter by province, territory or undersea area, and open a record for source coordinates and naming information. The map shows plottable results on the current page. Its dots represent reference coordinates, not a feature boundary or directions to an entrance.
+
+## Nearby names
+
+Try [Fort Langley](https://coolcode.ca/namesforget/#group=bc&near=49.168833,-122.573067&km=10). A nearby link requires a single area, a decimal latitude and longitude, and a radius of 1, 5, 10 or 25 km. The browser searches only the selected area's shards and sorts results by straight-line distance. Changing areas clears the radius. Areas across a border and names without coordinates are excluded. Text and type filters still work.
+
+Outbound links use the chosen record’s own point, even if the original search was centred elsewhere. The nearby historic register covers only its mapped subset. Shipwrecks cover Nova Scotia. For BC points, review the prefilled details in BC Place Names before requesting provincial data. Proximity alone cannot establish that two records describe one place.
+
+Run `node --test tests/*.test.mjs` for radius and link tests. With Playwright and Chromium available, run `python3 tests/browser_smoke.py` to verify the search worker with a small local dataset.
 
 The [Canadian Geographical Names catalogue](https://open.canada.ca/data/en/dataset/e27c6eba-3c5d-4051-9db2-082dc6411c2c) links to the [official weekly zipped CSV exports](https://ftp.maps.canada.ca/pub/nrcan_rncan/vector/geobase_cgn_toponyme/prov_csv_eng/). This app uses the English-labelled national and undersea releases, preserves original name spellings and syllabic forms, and deduplicates by CGNDB unique key. Use the official lookup to explore historical name status. Names in this snapshot do not establish historical or current abandonment. Natural Resources Canada warns that the source contains some offensive historical terminology.
 
