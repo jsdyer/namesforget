@@ -7,12 +7,15 @@ const dateText = value => value ? new Date(value.length === 10 ? value + "T12:00
 const query = $("query");
 const group = $("group");
 const type = $("type");
+const exact = $("exact");
+let overview = false;
 const sort = $("sort");
 
 let near=null;
 let regions={};
 function setRadius(value) {
   near=value;
+  overview=false;
   $("near").hidden=!near;
   sort.disabled=!!near;
   sort.querySelector('[value="best"]').textContent=near?"Nearest first":"Best match";
@@ -54,9 +57,41 @@ function button(label, action, className) {
 }
 
 function renderMap(rows) {
-  if (!config.map) return;
-  mapModule?.draw($("map"), rows, openRecord);
-  $("map-caption").textContent = rows.length ? "Markers show this page of results. Choose a dot or open a record for coordinates." : "Search or select a region to plot places from the archive.";
+  if (!config.map || !mapModule) return;
+  const inset = near && !overview ? near : null;
+  const map = $("map");
+  const plotted = mapModule.draw(map, rows, openRecord, inset);
+  $("toggle-map").hidden = !near;
+  $("toggle-map").textContent = inset ? "Show Canada" : "Show radius";
+  $("map-title").textContent = inset ? "Within " + inset.km + " km" : "Map of results";
+  $("map-credit").hidden = !!inset;
+  const caption = inset
+    ? "North is up. The centre cross marks the search point. Rings show half and full distance."
+    : rows.length ? "Choose a dot or a name to open a record."
+    : "Choose an area or try a search to see reference points here.";
+  $("map-caption").textContent = rows.length
+    ? plotted + " of " + rows.length + " records on this page plotted. " + caption + (plotted > 1 ? " Points can overlap." : "")
+    : caption;
+}
+
+$("toggle-map").addEventListener("click", () => {
+  overview = !overview;
+  renderMap(currentRows);
+});
+
+function markRow(index, selected) {
+  document.querySelectorAll(`[data-result="${index}"]`).forEach(el => {
+    el.classList.toggle("selected", selected);
+  });
+}
+
+for (const container of [$("map"), $("records")]) {
+  for (const event of ["focusin", "focusout", "pointerover", "pointerout"]) {
+    container.addEventListener(event, e => {
+      const row = e.target.closest("[data-result]");
+      if (row) markRow(row.dataset.result, event === "focusin" || event === "pointerover");
+    });
+  }
 }
 
 function saveLocation() {
@@ -64,6 +99,8 @@ function saveLocation() {
   for (const [key, value] of [["q",query.value.trim()],["group", group.value],["type",type.value],["sort",sort.value !== "best" ? sort.value : ""],["browse",browse ? "1" : ""]]) {
     if (value) state.set(key, value);
   }
+  if (exact.checked) state.set("exact", "1");
+  if (currentPage > 1) state.set("page", currentPage);
   if (near) {
     state.set("near",near.point.join(","));
     state.set("km",near.km);
@@ -99,18 +136,22 @@ function search(keepPage = false) {
   if (!manifest || !worker) return;
   if (!keepPage) currentPage = 1;
   const q = query.value.trim();
-  const allowed = q.length >= 2 || group.value || type.value || browse;
+  const enough = q.length >= 2 || (exact.checked && q.length > 0);
+  const allowed = enough || group.value || type.value || browse;
   latest++;
+  $("show-records").hidden = true;
+  $("back-search").hidden = true;
   saveLocation();
   if (!allowed) return renderIntro();
   const selected = manifest.groups.filter(item => !group.value || group.value === item.id);
+  currentRows = [];
   $("records").replaceChildren();
   $("pages").hidden=true;
   renderMap([]);
   $("status").textContent = "Searching the compiled index…";
   worker.postMessage({
-    id: latest, query: q.length >= 2 ? q : "", type: type.value, sort: sort.value, page: currentPage,
-    near, regions, shards: selected.flatMap(item => item.shards),
+    id: latest, query: enough ? q : "", type: type.value, sort: sort.value, page: currentPage,
+    near, exact: exact.checked, regions, shards: selected.flatMap(item => item.shards),
   });
 }
 
@@ -147,7 +188,7 @@ function openRecord(row) {
     const next=create("div",null,"actions");
     if (row[8]) next.append(button("Find names within 10 km",()=>{
       $("detail").close();
-      group.value=row[8];type.value="";query.value="";browse=false;
+      group.value=row[8];type.value="";query.value="";browse=false;exact.checked=false;
       setRadius({group:row[8],point:row[6],km:10});
       search();
       $("near").scrollIntoView({block:"center"});
@@ -163,17 +204,38 @@ function openRecord(row) {
   if (!detail.open) detail.showModal();
 }
 
+function changePage(step) {
+  currentPage += step;
+  search(true);
+  showRecords();
+}
+
+function showRecords() {
+  const heading = document.querySelector(".result-head");
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:"start"});
+}
+
 function render(data) {
-  currentPage = data.page;
+  if (currentPage !== data.page) {
+    currentPage = data.page;
+    saveLocation();
+  }
   currentRows = data.rows;
   $("status").textContent = `${count(data.total)} matching ${data.total === 1 ? "record" : "records"}${data.capped ? " · First 200 pages shown; refine the search to see more" : ""}`;
+  $("show-records").hidden = false;
+  $("show-records").textContent = data.total
+    ? "View " + count(data.total) + (data.total === 1 ? " match ↓" : " matches ↓")
+    : "No matches · See options ↓";
+  $("back-search").hidden = data.total < 3;
   $("pages").hidden = data.pages <= 1;
   $("page-info").textContent = `Page ${count(data.page)} of ${count(data.pages)}`;
   $("prev").disabled = data.page <= 1;
   $("next").disabled = data.page >= data.pages;
   const root = $("records");
-  root.replaceChildren(...data.rows.map(row => {
+  root.replaceChildren(...data.rows.map((row, i) => {
     const card = create("article", null, "panel record");
+    card.dataset.result = String(i);
     const title = create("h3");
     title.append(button(row[0], () => openRecord(row)));
     card.append(title, create("p", describe(row), "record-meta"));
@@ -182,12 +244,20 @@ function render(data) {
   if (!data.total) {
     const empty = create("div", null, "panel empty");
     empty.append(create("h3", "No records match"), create("p", "Try fewer words or clear the filters."), button("Clear filters", reset));
+    if (exact.checked && query.value.trim()) {
+      empty.append(" ", button("Search all fields", () => {
+        exact.checked = false;
+        search();
+        query.focus();
+      }, "primary"));
+    }
     root.append(empty);
   }
   renderMap(data.rows);
 }
 
 function reset() {
+  exact.checked = false;
   setRadius(null);
   group.value = "";
   type.value = "";
@@ -205,16 +275,22 @@ query.addEventListener("input", () => {
 $("km").addEventListener("change",()=>{if (near) {near.km=Number($("km").value);search();}});
 $("remove-near").addEventListener("click",()=>{setRadius(null);search();query.focus();});
 group.addEventListener("change",()=>setRadius(null));
-for (const control of [group,type,sort]) control.addEventListener("change", () => search());
+for (const control of [group,type,sort,exact]) control.addEventListener("change", () => search());
 $("search-form").addEventListener("submit", event => { event.preventDefault(); search(); });
 $("clear").addEventListener("click", reset);
-$("prev").addEventListener("click", () => { currentPage--; search(true); });
-$("next").addEventListener("click", () => { currentPage++; search(true); });
+$("show-records").addEventListener("click", showRecords);
+$("back-search").addEventListener("click", () => {
+  query.focus({preventScroll:true});
+  query.scrollIntoView({block:"center"});
+});
+$("prev").addEventListener("click", () => changePage(-1));
+$("next").addEventListener("click", () => changePage(1));
 $("choices").append(...config.examples.map(item => button(item[0], () => {
   setRadius(null);
   group.value = item[2] || "";
   type.value = "";
   query.value = item[1];
+  exact.checked = false;
   search();
   query.focus();
 })));
@@ -228,6 +304,9 @@ function readSearch() {
   sort.value = params.get("sort") || "best";
   if (sort.selectedIndex === -1) sort.value = "best";
   browse = params.get("browse") === "1";
+  exact.checked = params.get("exact") === "1";
+  const page = Number(params.get("page"));
+  currentPage = Number.isInteger(page) && page >= 1 && page <= 200 ? page : 1;
   let invalid;
   if (group.selectedIndex === -1 || type.selectedIndex === -1)
     invalid="This area or feature type is unavailable. Choose another filter.";
@@ -237,7 +316,7 @@ function readSearch() {
     reset();
     $("status").textContent=invalid;
   } else {
-    search();
+    search(true);
     if (near) $("near").scrollIntoView({block:"center"});
   }
 }
@@ -259,7 +338,7 @@ async function init() {
   type.disabled = false;
   group.disabled = false;
   regions=Object.fromEntries(manifest.groups.flatMap(g=>g.shards.map(file=>[file,g.id])));
-  worker = new Worker(new URL("./worker.js?v=near1", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./worker.js?v=atlas2", import.meta.url), { type: "module" });
   worker.addEventListener("message", ({ data }) => {
     if (data.id !== latest) return;
     if (data.error) return showError(data.error);
@@ -272,9 +351,9 @@ async function init() {
   worker.addEventListener("error", () => showError("Your browser could not start the search worker."));
   readSearch();
   window.addEventListener("hashchange", () => {
-    if (!location.hash || /[&#](q|group|type|browse|sort|near|km)=/.test(location.hash)) readSearch();
+    if (!location.hash || /[&#](q|group|type|browse|sort|near|km|exact|page)=/.test(location.hash)) readSearch();
   });
-  if (config.map) import("./map.js").then(module => {
+  if (config.map) import("./map.js?v=atlas2").then(module => {
     mapModule = module;
     renderMap(currentRows);
   }).catch(() => { $("map-caption").textContent = "Map unavailable. Open an individual record for coordinates."; });

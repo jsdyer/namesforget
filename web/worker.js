@@ -50,7 +50,7 @@ function project(rows, total, data, page) {
 let previous;
 async function run(data) {
   const id = ++request;
-  const key = JSON.stringify([data.shards, data.query, data.type, data.sort, data.near]);
+  const key = JSON.stringify([data.shards, data.query, data.type, data.sort, data.near, data.exact]);
   if (previous?.key === key) {
     project(previous.rows, previous.total, data, data.page);
     return;
@@ -77,7 +77,9 @@ async function run(data) {
       for (const row of rows) {
         if (data.type && data.type !== row[3]) continue;
         const haystack = row[7];
-        if (!words.every(word => haystack.includes(word))) continue;
+        if (data.exact && data.query) {
+          if (!phrase || normalize(row[0]) !== phrase) continue;
+        } else if (!words.every(word => haystack.includes(word))) continue;
         let km=null;
         if (data.near) {
           if (!pointOK(row[6])) continue;
